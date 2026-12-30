@@ -108,16 +108,14 @@ async function compressImage(file: File): Promise<File> {
         let blob: Blob | null = null;
 
         while (quality >= 0.45) {
-            blob = await new Promise<Blob | null>((resolve) =>
-                canvas.toBlob(resolve, 'image/jpeg', quality)
-            );
+            blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
             if (blob && blob.size <= MAX_BYTES) break;
             quality -= 0.1;
         }
 
         if (!blob || blob.size > MAX_BYTES) {
             throw new Error(
-                'Ukuran gambar masih terlalu besar (> 3 MB). Coba foto ulang dengan jarak sedikit lebih jauh.'
+                'Ukuran gambar masih terlalu besar (> 3 MB). Coba foto ulang dengan jarak sedikit lebih jauh.',
             );
         }
 
@@ -172,9 +170,7 @@ export default function Verifikasi() {
         }
     }, [errorMsg]);
 
-    const handleChange = (
-        e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
-    ) => {
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value, type } = e.target;
         if (type === 'checkbox') {
             const checked = (e.target as HTMLInputElement).checked;
@@ -305,8 +301,7 @@ export default function Verifikasi() {
             });
 
             setStatusMsg(
-                data?.message ||
-                    'Data verifikasi berhasil dikirim! Tim RAV Car Rental akan segera memprosesnya.'
+                data?.message || 'Data verifikasi berhasil dikirim! Tim RAV Car Rental akan segera memprosesnya.',
             );
             setSubmittedSuccess(true);
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -330,11 +325,7 @@ export default function Verifikasi() {
                         {label}
                     </label>
                     {file && !busy && (
-                        <button
-                            type="button"
-                            className="rav-link-btn"
-                            onClick={() => clearDoc(key)}
-                        >
+                        <button type="button" className="rav-link-btn" onClick={() => clearDoc(key)}>
                             Hapus
                         </button>
                     )}
@@ -351,11 +342,7 @@ export default function Verifikasi() {
                     required={!file}
                 />
                 {busy && <div className="rav-file-status busy">Mengompres gambar...</div>}
-                {!busy && file && (
-                    <div className="rav-file-status ok">
-                        Siap diunggah • {formatFileSize(file.size)}
-                    </div>
-                )}
+                {!busy && file && <div className="rav-file-status ok">Siap diunggah • {formatFileSize(file.size)}</div>}
                 {!busy && !file && <div className="rav-hint">{hint}</div>}
                 {preview && <img src={preview} alt={`Preview ${label}`} className="rav-preview" />}
             </div>
@@ -694,11 +681,7 @@ export default function Verifikasi() {
                 <header className="rav-header">
                     <div className="rav-logo-band">
                         <div className="rav-logo-crop">
-                            <img
-                                src={ravLogo}
-                                alt="RAV — PT. Raya Asta Vahana"
-                                className="rav-logo-img"
-                            />
+                            <img src={ravLogo} alt="RAV — PT. Raya Asta Vahana" className="rav-logo-img" />
                         </div>
                     </div>
                     <div className="rav-gold-rule" />
@@ -706,8 +689,8 @@ export default function Verifikasi() {
                         <span className="rav-badge">Portal Resmi</span>
                         <h1>Verifikasi Identitas Penyewa</h1>
                         <p>
-                            Lengkapi data identitas, rencana sewa, dan dokumen berikut untuk proses
-                            validasi sebelum konfirmasi booking unit.
+                            Lengkapi data identitas, rencana sewa, dan dokumen berikut untuk proses validasi sebelum
+                            konfirmasi booking unit.
                         </p>
                     </div>
                 </header>
@@ -804,9 +787,7 @@ export default function Verifikasi() {
                                             <option value="Milik Sendiri">Milik Sendiri</option>
                                             <option value="Kontrak">Kontrak</option>
                                             <option value="Kos">Kos</option>
-                                            <option value="Ikut Orang Tua/Keluarga">
-                                                Ikut Orang Tua / Keluarga
-                                            </option>
+                                            <option value="Ikut Orang Tua/Keluarga">Ikut Orang Tua / Keluarga</option>
                                         </select>
                                     </div>
                                     <div className="rav-field">
@@ -956,23 +937,14 @@ export default function Verifikasi() {
                                         />
                                     </div>
                                 </div>
-                                <div className="rav-hint">
-                                    * Minimal isi salah satu antara Instagram atau LinkedIn.
-                                </div>
+                                <div className="rav-hint">* Minimal isi salah satu antara Instagram atau LinkedIn.</div>
                                 <div className="rav-field">
                                     <label>
-                                        Mengetahui RAV Car Rental dari{' '}
-                                        <span className="rav-req">*</span>
+                                        Mengetahui RAV Car Rental dari <span className="rav-req">*</span>
                                     </label>
-                                    <select
-                                        name="referral_source"
-                                        value={form.referral_source}
-                                        onChange={handleChange}
-                                    >
+                                    <select name="referral_source" value={form.referral_source} onChange={handleChange}>
                                         <option value="Instagram">Instagram</option>
-                                        <option value="Google Maps / Search">
-                                            Google Maps / Search
-                                        </option>
+                                        <option value="Google Maps / Search">Google Maps / Search</option>
                                         <option value="TikTok">TikTok</option>
                                         <option value="Rekomendasi Teman / Keluarga">
                                             Rekomendasi Teman / Keluarga
@@ -1054,13 +1026,9 @@ export default function Verifikasi() {
                                 {renderUploadField(
                                     'ktp',
                                     'Foto KTP *',
-                                    'Pastikan seluruh bagian KTP terlihat jelas dan tidak silau.'
+                                    'Pastikan seluruh bagian KTP terlihat jelas dan tidak silau.',
                                 )}
-                                {renderUploadField(
-                                    'sim_a',
-                                    'Foto SIM A *',
-                                    'Gunakan foto SIM A yang masih berlaku.'
-                                )}
+                                {renderUploadField('sim_a', 'Foto SIM A *', 'Gunakan foto SIM A yang masih berlaku.')}
                                 {renderUploadField(
                                     'work_id',
                                     form.occupation_type === 'student'
@@ -1068,11 +1036,11 @@ export default function Verifikasi() {
                                         : 'Foto ID Card / Identitas Kerja *',
                                     form.occupation_type === 'student'
                                         ? 'Pastikan nama dan perguruan tinggi terbaca jelas.'
-                                        : 'Pastikan nama dan perusahaan terbaca jelas.'
+                                        : 'Pastikan nama dan perusahaan terbaca jelas.',
                                 )}
                                 <div className="rav-hint">
-                                    Foto otomatis dikompres di browser sebelum dikirim agar ringan
-                                    dan aman di bawah batas 3 MB.
+                                    Foto otomatis dikompres di browser sebelum dikirim agar ringan dan aman di bawah
+                                    batas 3 MB.
                                 </div>
                             </div>
                         </section>
@@ -1088,11 +1056,9 @@ export default function Verifikasi() {
                                     required
                                 />
                                 <span>
-                                    Saya menyatakan seluruh data dan dokumen yang saya kirimkan
-                                    adalah benar, dan saya menyetujui{' '}
-                                    <strong>RAV Car Rental (PT. Raya Asta Vahana)</strong> menyimpan
-                                    serta menggunakan data tersebut khusus untuk keperluan
-                                    verifikasi identitas penyewa.
+                                    Saya menyatakan seluruh data dan dokumen yang saya kirimkan adalah benar, dan saya
+                                    menyetujui <strong>RAV Car Rental (PT. Raya Asta Vahana)</strong> menyimpan serta
+                                    menggunakan data tersebut khusus untuk keperluan verifikasi identitas penyewa.
                                 </span>
                             </label>
                         </section>
@@ -1103,11 +1069,7 @@ export default function Verifikasi() {
                             </div>
                         )}
 
-                        <button
-                            type="submit"
-                            className="rav-btn"
-                            disabled={submitting || isProcessingAny}
-                        >
+                        <button type="submit" className="rav-btn" disabled={submitting || isProcessingAny}>
                             {submitting
                                 ? 'Mengirim Data...'
                                 : isProcessingAny
@@ -1121,10 +1083,7 @@ export default function Verifikasi() {
                     <div>
                         &copy; 2026 <strong>PT. Raya Asta Vahana</strong> — RAV Car Rental
                     </div>
-                    <div>
-                        Seluruh dokumen disimpan secara privat khusus untuk keperluan verifikasi
-                        penyewa.
-                    </div>
+                    <div>Seluruh dokumen disimpan secara privat khusus untuk keperluan verifikasi penyewa.</div>
                 </footer>
             </div>
         </div>
