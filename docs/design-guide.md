@@ -1,0 +1,35 @@
+### UI Design System & Layout Direction (`docs/ui-reference.jpg`)
+- Reference screenshot: `docs/ui-reference.jpg`.
+- **Skill Coordination (`unslop`):** Use `unslop` to craft refined spacing, crisp borders, and calm micro-interactions strictly within this **warm minimalist editorial aesthetic** (warm alabaster canvas, forest-green accents, serif headings, subtle tactile pills). Do NOT add dark-mode gimmicks, neon glows, heavy shadows, or cold generic slate/blue SaaS defaults.
+- **Color Palette & Surfaces:**
+  - **Canvas & Seamless Sidebar Background:** Warm cream / alabaster (`#FBFBF8` / `#F8F7F4`).
+  - **Elevated Cards & Tables:** Pure crisp white (`#FFFFFF`) with thin warm-stone border (`border-[#E8E6DF]`), generous rounding (`rounded-2xl`), and ultra-subtle elevation (`shadow-[0_1px_2px_rgba(24,24,20,0.04)]`).
+  - **Primary Accent (Forest / Sage Green):** Deep forest green (`#2F5E48`, hover `#254C3A`) for primary pill CTA buttons (`rounded-full text-white`), and soft sage tint (`#EBF1EC` with `#224736` text/icon) for active sidebar items.
+  - **Muted Surfaces & Inputs:** Soft warm sand (`#F2F1EB`) for search inputs, `⌘+K` shortcut keycaps, and neutral count pills.
+  - **Semantic Status Colors (PRD Compliant, Soft Pastel Pill Style):**
+    - `Sewa Reguler`: Soft blue pill (`bg-sky-50 text-sky-800`) + solid blue bar on Timeline.
+    - `RTR`: Soft green pill (`bg-emerald-50 text-emerald-800`) + solid green bar on Timeline.
+    - `Servis / Catatan Merah / Bentrok / MiTag *`: Soft rose/red pill (`bg-rose-50 text-rose-800`) + red accent.
+    - `Dibooking / Menunggu`: Soft amber pill (`bg-amber-50 text-amber-800`).
+    - `Lewat / Dibatalkan`: Muted warm stone (`bg-stone-100 text-stone-600`).
+- **Typography:**
+  - **Brand Name & Page Headings (`h1`):** Classic high-contrast **Serif** font (e.g., `Newsreader`, `Instrument Serif`, or `Lora` fallback `Georgia, serif`) in deep charcoal (`#1C1B18`).
+  - **UI Body, Tables, & KPI Numbers:** Clean geometric **Sans-serif** (`Inter` / `Plus Jakarta Sans`) with `tabular-nums` on all KPI figures, license plates, dates, hours, and counts.
+- **Application Shell (`AppLayout` — Full-Height Sidebar, NO Global Topbar):**
+  - **Left Sidebar (`w-64`, collapsible on mobile/desktop):**
+    - Top: Brand title `RAV Car Rental` in bold Serif.
+    - Quick Search bar (`Cari...` with `⌘+K` badge) in `#F2F1EB` above a subtle horizontal divider (triggers global quick-jump/filter).
+    - Navigation groups with thin outline icons and soft circular/pill counter badges on the right:
+      - Top-level: `Dasbor`
+      - Group `Operasional` (collapsible): `Timeline`, `Cari Kosong`, `Hari Ini` (badge = jumlah `Wajib Kembali` hari ini)
+      - Group `Armada` (collapsible): `Daftar Armada` (badge = total unit aktif)
+      - **Super Admin ONLY groups (hidden for `admin`):**
+        - Group `Penyewa` (collapsible): `Penyewa & RTR` (badge = total penyewa)
+        - Group `Sistem` (collapsible): `Pengaturan`
+    - Pinned Bottom Footer: Dark circular user initials avatar + User Name & Role label + chevron menu (`Keluar`).
+  - **Page Header (Inside Main Content, No Separate Topbar):**
+    - Subtle breadcrumb on top (`Operasional > Timeline`, `Armada > Daftar Armada`), large **Serif** page title on the left, and a forest-green pill CTA button on the right (e.g., `+ Tambah Jadwal`, `+ Tambah Mobil` — hidden for `admin`).
+- **Core Component Patterns:**
+  - **KPI Stat Cards:** White `rounded-2xl` cards with muted label, bold large sans-serif `tabular-nums` value, and a subtle decorative low-contrast bottom sparkline/wave SVG (matching `docs/ui-reference.jpg`).
+  - **Floating Pill Filter Bar:** Centered white `rounded-full` bar (`border border-[#E8E6DF] shadow-xs p-1`) for tab filters with pastel-tinted numeric count badges (ideal for `Semua / Reguler / RTR` on Penyewa, branch filters on Armada, and status filters).
+  - **Data Table Container:** White `rounded-2xl` card with an integrated toolbar (`Group by` dropdown on the left; inline search input + filter icon on the right), spacious rows, pastel status pills with tiny leading icons, and clean row actions.

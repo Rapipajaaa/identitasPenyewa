@@ -1,0 +1,50 @@
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../src';
+@source not '../../storage';
+@source not '../../target';
+
+@theme {
+    --font-serif: 'Newsreader', Georgia, Cambria, 'Times New Roman', Times, serif;
+    --font-sans:
+        'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol';
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --color-canvas: #fbfbf8;
+    --color-canvas-subtle: #f8f7f4;
+    --color-surface: #ffffff;
+    --color-stone-border: #e8e6df;
+    --color-sand: #f2f1eb;
+    --color-forest: #2f5e48;
+    --color-forest-hover: #254c3a;
+    --color-sage: #ebf1ec;
+    --color-sage-ink: #224736;
+    --color-ink: #1c1b18;
+    --color-ink-secondary: #57544d;
+    --color-ink-muted: #78756c;
+
+    --color-rental-regular: #0284c7;
+    --color-rental-rtr: #059669;
+    --color-rental-maintenance: #e11d48;
+    --color-rental-booked: #d97706;
+
+    --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+
+    html,
+    body {
+        font-family: var(--font-sans);
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+    }
+
+    button:not(:disabled),
+    a {
+        cursor: pointer;
+    }
+}

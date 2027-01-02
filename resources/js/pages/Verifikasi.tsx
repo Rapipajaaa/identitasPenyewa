@@ -47,6 +47,13 @@ interface DocProcessing {
     work_id: boolean;
 }
 
+interface SubmissionSummary {
+    name: string;
+    planned_unit: string;
+    planned_start_date: string;
+    planned_end_date: string;
+}
+
 const INITIAL_FORM: FormState = {
     name: '',
     phone: '',
@@ -74,11 +81,46 @@ const INITIAL_FORM: FormState = {
 
 const MAX_BYTES = 2.8 * 1024 * 1024; // Target aman di bawah batas bucket 3 MB
 
+const AREA_QUICK_CHIPS = ['Jabodetabek', 'Dalam Kota Jakarta', 'Bandung / Puncak', 'Luar Kota'];
+
+const INPUT_CLASS =
+    'min-h-[46px] w-full rounded-xl border border-stone-border bg-canvas-subtle/60 px-3.5 py-2.5 text-[16px] text-ink placeholder:text-ink-muted/75 transition focus:border-forest focus:bg-surface focus:outline-none focus:ring-3 focus:ring-forest/15 sm:text-sm';
+
+const TEXTAREA_CLASS =
+    'min-h-[84px] w-full resize-y rounded-xl border border-stone-border bg-canvas-subtle/60 px-3.5 py-2.5 text-[16px] leading-relaxed text-ink placeholder:text-ink-muted/75 transition focus:border-forest focus:bg-surface focus:outline-none focus:ring-3 focus:ring-forest/15 sm:text-sm';
+
+const LABEL_CLASS = 'mb-1.5 block text-[13px] font-medium text-ink';
+
+const CARD_CLASS =
+    'rounded-2xl border border-stone-border bg-surface p-5 shadow-[0_1px_2px_rgba(24,24,20,0.04)] sm:p-7';
+
 function formatFileSize(bytes: number): string {
     if (bytes < 1024 * 1024) {
         return `${Math.max(1, Math.round(bytes / 1024))} KB`;
     }
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function calculateDurationDays(start: string, end: string): number | null {
+    if (!start || !end) return null;
+    const [sy, sm, sd] = start.split('-').map(Number);
+    const [ey, em, ed] = end.split('-').map(Number);
+    if (!sy || !sm || !sd || !ey || !em || !ed) return null;
+    const diffMs = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+    if (diffMs < 0) return null;
+    return Math.round(diffMs / 86_400_000) + 1;
+}
+
+function formatDateId(value: string): string {
+    if (!value) return '-';
+    const [y, m, d] = value.split('-').map(Number);
+    if (!y || !m || !d) return value;
+    return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 async function compressImage(file: File): Promise<File> {
@@ -126,6 +168,24 @@ async function compressImage(file: File): Promise<File> {
     }
 }
 
+function SectionHeading({ step, title, subtitle }: { step: number; title: string; subtitle?: string }) {
+    return (
+        <div className="mb-5 flex items-start gap-3 border-b border-stone-border pb-3.5">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sage text-xs font-semibold tabular-nums text-sage-ink">
+                {step}
+            </span>
+            <div>
+                <h2 className="font-serif text-[20px] font-medium leading-snug text-ink sm:text-[22px]">{title}</h2>
+                {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-ink-muted sm:text-[13px]">{subtitle}</p>}
+            </div>
+        </div>
+    );
+}
+
+function RequiredMark() {
+    return <span className="ml-0.5 text-rose-600">*</span>;
+}
+
 export default function Verifikasi() {
     const [form, setForm] = useState<FormState>(INITIAL_FORM);
     const [files, setFiles] = useState<DocFiles>({ ktp: null, sim_a: null, work_id: null });
@@ -135,8 +195,10 @@ export default function Verifikasi() {
         sim_a: false,
         work_id: false,
     });
+    const [sameAsOrigin, setSameAsOrigin] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [statusMsg, setStatusMsg] = useState<string | null>(null);
+    const [lastSummary, setLastSummary] = useState<SubmissionSummary | null>(null);
     const [submittedSuccess, setSubmittedSuccess] = useState(false);
     const [submitting, setSubmitting] = useState(false);
 
@@ -146,10 +208,15 @@ export default function Verifikasi() {
         sim_a: null,
         work_id: null,
     });
+    const cameraInputRefs = useRef<Record<DocKey, HTMLInputElement | null>>({
+        ktp: null,
+        sim_a: null,
+        work_id: null,
+    });
     const previewsRef = useRef<DocPreviews>(previews);
 
     useEffect(() => {
-        document.title = 'Verifikasi Penyewa — RAV Car Rental';
+        document.title = 'Verifikasi Identitas Penyewa — RAV Car Rental';
     }, []);
 
     useEffect(() => {
@@ -175,9 +242,38 @@ export default function Verifikasi() {
         if (type === 'checkbox') {
             const checked = (e.target as HTMLInputElement).checked;
             setForm((prev) => ({ ...prev, [name]: checked }));
-        } else {
-            setForm((prev) => ({ ...prev, [name]: value }));
+            return;
         }
+
+        if (name === 'origin_address') {
+            setForm((prev) => ({
+                ...prev,
+                origin_address: value,
+                ...(sameAsOrigin ? { current_address: value } : {}),
+            }));
+            return;
+        }
+
+        if (name === 'current_address' && sameAsOrigin) {
+            setSameAsOrigin(false);
+        }
+
+        setForm((prev) => ({ ...prev, [name]: value }));
+    };
+
+    const handleToggleSameAddress = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const checked = e.target.checked;
+        setSameAsOrigin(checked);
+        if (checked) {
+            setForm((prev) => ({ ...prev, current_address: prev.origin_address }));
+        }
+    };
+
+    const clearInputRefs = (key: DocKey) => {
+        const fileInput = fileInputRefs.current[key];
+        if (fileInput) fileInput.value = '';
+        const cameraInput = cameraInputRefs.current[key];
+        if (cameraInput) cameraInput.value = '';
     };
 
     const clearDoc = (key: DocKey) => {
@@ -185,15 +281,13 @@ export default function Verifikasi() {
         if (oldUrl) URL.revokeObjectURL(oldUrl);
         setFiles((prev) => ({ ...prev, [key]: null }));
         setPreviews((prev) => ({ ...prev, [key]: null }));
-        const input = fileInputRefs.current[key];
-        if (input) input.value = '';
+        clearInputRefs(key);
     };
 
     const handleFileChange = async (key: DocKey, e: React.ChangeEvent<HTMLInputElement>) => {
         setErrorMsg(null);
         const raw = e.target.files?.[0];
         if (!raw) {
-            clearDoc(key);
             return;
         }
 
@@ -205,6 +299,7 @@ export default function Verifikasi() {
 
             setFiles((prev) => ({ ...prev, [key]: compressed }));
             setPreviews((prev) => ({ ...prev, [key]: URL.createObjectURL(compressed) }));
+            clearInputRefs(key);
         } catch (err) {
             clearDoc(key);
             setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses gambar.');
@@ -218,19 +313,22 @@ export default function Verifikasi() {
             if (url) URL.revokeObjectURL(url);
         });
         setForm(INITIAL_FORM);
+        setSameAsOrigin(false);
         setFiles({ ktp: null, sim_a: null, work_id: null });
         setPreviews({ ktp: null, sim_a: null, work_id: null });
         (['ktp', 'sim_a', 'work_id'] as DocKey[]).forEach((key) => {
-            const input = fileInputRefs.current[key];
-            if (input) input.value = '';
+            clearInputRefs(key);
         });
         setErrorMsg(null);
         setStatusMsg(null);
+        setLastSummary(null);
         setSubmittedSuccess(false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
     const isProcessingAny = processing.ktp || processing.sim_a || processing.work_id;
+    const uploadedCount = Number(Boolean(files.ktp)) + Number(Boolean(files.sim_a)) + Number(Boolean(files.work_id));
+    const estimatedDays = calculateDurationDays(form.planned_start_date, form.planned_end_date);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -289,15 +387,22 @@ export default function Verifikasi() {
                 throw new Error(msg);
             }
 
+            setLastSummary({
+                name: form.name,
+                planned_unit: form.planned_unit,
+                planned_start_date: form.planned_start_date,
+                planned_end_date: form.planned_end_date,
+            });
+
             Object.values(previews).forEach((url) => {
                 if (url) URL.revokeObjectURL(url);
             });
             setForm(INITIAL_FORM);
+            setSameAsOrigin(false);
             setFiles({ ktp: null, sim_a: null, work_id: null });
             setPreviews({ ktp: null, sim_a: null, work_id: null });
             (['ktp', 'sim_a', 'work_id'] as DocKey[]).forEach((key) => {
-                const input = fileInputRefs.current[key];
-                if (input) input.value = '';
+                clearInputRefs(key);
             });
 
             setStatusMsg(
@@ -319,17 +424,56 @@ export default function Verifikasi() {
         const busy = processing[key];
 
         return (
-            <div className={`rav-upload-box ${file ? 'has-file' : ''}`}>
-                <div className="rav-upload-head">
-                    <label htmlFor={`doc-${key}`} className="rav-upload-label">
+            <div
+                className={`rounded-2xl border p-4 transition ${
+                    file
+                        ? 'border-solid border-forest/35 bg-sage/25'
+                        : 'border-dashed border-stone-border bg-canvas-subtle/70'
+                }`}
+            >
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[13.5px] font-semibold text-ink">
                         {label}
-                    </label>
-                    {file && !busy && (
-                        <button type="button" className="rav-link-btn" onClick={() => clearDoc(key)}>
-                            Hapus
-                        </button>
+                        <RequiredMark />
+                    </span>
+                    {busy ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-800">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-600" />
+                            Mengompres...
+                        </span>
+                    ) : file ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium tabular-nums text-emerald-800">
+                            <svg
+                                viewBox="0 0 16 16"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth={1.9}
+                                className="h-3 w-3 shrink-0"
+                                aria-hidden="true"
+                            >
+                                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                            Siap • {formatFileSize(file.size)}
+                        </span>
+                    ) : (
+                        <span className="inline-flex items-center rounded-full bg-sand px-2.5 py-0.5 text-[11.5px] font-medium text-ink-muted">
+                            Belum diunggah
+                        </span>
                     )}
                 </div>
+
+                {/* Hidden dual inputs: rear camera & photo gallery */}
+                <input
+                    id={`doc-${key}-camera`}
+                    ref={(el) => {
+                        cameraInputRefs.current[key] = el;
+                    }}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => handleFileChange(key, e)}
+                />
                 <input
                     id={`doc-${key}`}
                     ref={(el) => {
@@ -337,452 +481,325 @@ export default function Verifikasi() {
                     }}
                     type="file"
                     accept="image/*"
-                    className="rav-file-input"
+                    className="hidden"
                     onChange={(e) => handleFileChange(key, e)}
-                    required={!file}
                 />
-                {busy && <div className="rav-file-status busy">Mengompres gambar...</div>}
-                {!busy && file && <div className="rav-file-status ok">Siap diunggah • {formatFileSize(file.size)}</div>}
-                {!busy && !file && <div className="rav-hint">{hint}</div>}
-                {preview && <img src={preview} alt={`Preview ${label}`} className="rav-preview" />}
+
+                {!file && (
+                    <>
+                        <p className="mb-3 text-xs leading-relaxed text-ink-muted">{hint}</p>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => cameraInputRefs.current[key]?.click()}
+                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full bg-sage px-4 text-[13.5px] font-medium text-sage-ink transition hover:bg-forest/15 active:scale-[0.99] disabled:opacity-60"
+                            >
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth={1.75}
+                                    className="h-4 w-4 shrink-0"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="M4 8.5A2.5 2.5 0 016.5 6h2l1.2-2h4.6l1.2 2h2A2.5 2.5 0 0120 8.5v9A2.5 2.5 0 0117.5 20h-11A2.5 2.5 0 014 17.5v-9z"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                    <circle cx="12" cy="13" r="3.5" />
+                                </svg>
+                                Ambil Foto
+                            </button>
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => fileInputRefs.current[key]?.click()}
+                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full border border-stone-border bg-surface px-4 text-[13.5px] font-medium text-ink transition hover:bg-sand/60 active:scale-[0.99] disabled:opacity-60"
+                            >
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth={1.75}
+                                    className="h-4 w-4 shrink-0"
+                                    aria-hidden="true"
+                                >
+                                    <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+                                    <circle cx="9" cy="10" r="1.5" />
+                                    <path
+                                        d="M20.5 15.5l-4.5-4.5-6 6-2.5-2.5L3.5 18"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                </svg>
+                                Pilih Galeri
+                            </button>
+                        </div>
+                    </>
+                )}
+
+                {file && preview && (
+                    <div className="space-y-3">
+                        <div className="overflow-hidden rounded-xl border border-stone-border bg-surface p-1.5">
+                            <img
+                                src={preview}
+                                alt={`Pratinjau ${label}`}
+                                className="mx-auto max-h-56 w-full rounded-lg object-contain"
+                            />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => fileInputRefs.current[key]?.click()}
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border border-stone-border bg-surface px-4 text-[13px] font-medium text-ink transition hover:bg-sand/60 disabled:opacity-60"
+                            >
+                                Ganti Foto
+                            </button>
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => clearDoc(key)}
+                                className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-rose-50 px-4 text-[13px] font-medium text-rose-800 transition hover:bg-rose-100 disabled:opacity-60"
+                            >
+                                Hapus
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
         );
     };
 
     return (
-        <div className="rav-page">
-            <style>{`
-                .rav-page {
-                    min-height: 100vh;
-                    background:
-                        radial-gradient(circle at top center, rgba(212, 175, 55, 0.12), transparent 42%),
-                        linear-gradient(180deg, #eef2f8 0%, #f4f6fa 100%);
-                    padding: 24px 14px 48px;
-                    font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif;
-                    color: #0f172a;
-                }
-                .rav-wrap {
-                    max-width: 700px;
-                    margin: 0 auto;
-                }
-                .rav-header {
-                    background: #ffffff;
-                    border-radius: 18px;
-                    overflow: hidden;
-                    margin-bottom: 18px;
-                    border: 1px solid #e2e8f0;
-                    box-shadow: 0 10px 28px rgba(11, 22, 48, 0.08);
-                }
-                .rav-logo-band {
-                    background: #ffffff;
-                    padding: 8px 20px 6px;
-                    text-align: center;
-                }
-                .rav-logo-crop {
-                    max-width: 340px;
-                    margin: 0 auto;
-                    overflow: hidden;
-                }
-                .rav-logo-img {
-                    width: 100%;
-                    height: auto;
-                    display: block;
-                    /* Hapus dua baris margin negatif di bawah jika file LOGO.png sudah di-crop pas */
-                    margin-top: -11%;
-                    margin-bottom: -13%;
-                }
-                .rav-gold-rule {
-                    height: 3px;
-                    background: linear-gradient(90deg, #9f7517 0%, #f0cf65 50%, #9f7517 100%);
-                }
-                .rav-header-body {
-                    background: linear-gradient(135deg, #0b1630 0%, #162b56 100%);
-                    color: #ffffff;
-                    padding: 20px 22px 22px;
-                    text-align: center;
-                }
-                .rav-badge {
-                    display: inline-block;
-                    padding: 4px 12px;
-                    border-radius: 999px;
-                    font-size: 11.5px;
-                    font-weight: 600;
-                    letter-spacing: 0.04em;
-                    text-transform: uppercase;
-                    color: #f3d673;
-                    border: 1px solid rgba(243, 214, 115, 0.45);
-                    background: rgba(212, 175, 55, 0.12);
-                    margin-bottom: 10px;
-                }
-                .rav-header-body h1 {
-                    margin: 0;
-                    font-size: 22px;
-                    font-weight: 700;
-                    letter-spacing: -0.01em;
-                }
-                .rav-header-body p {
-                    margin: 7px auto 0;
-                    max-width: 520px;
-                    font-size: 13.5px;
-                    line-height: 1.5;
-                    color: #cbd5e1;
-                }
-                .rav-card {
-                    background: #ffffff;
-                    border: 1px solid #e2e8f0;
-                    border-radius: 15px;
-                    padding: 22px;
-                    margin-bottom: 16px;
-                    box-shadow: 0 2px 8px rgba(11, 22, 48, 0.035);
-                }
-                .rav-section-title {
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    margin: 0 0 16px;
-                    padding-bottom: 11px;
-                    border-bottom: 1px solid #eef2f6;
-                }
-                .rav-step-num {
-                    width: 26px;
-                    height: 26px;
-                    border-radius: 50%;
-                    background: #0b1630;
-                    color: #f3d673;
-                    display: inline-flex;
-                    align-items: center;
-                    justify-content: center;
-                    font-size: 13px;
-                    font-weight: 700;
-                    flex-shrink: 0;
-                    border: 1px solid rgba(212, 175, 55, 0.55);
-                }
-                .rav-section-title h2 {
-                    margin: 0;
-                    font-size: 16px;
-                    font-weight: 700;
-                    color: #0b1630;
-                }
-                .rav-grid { display: grid; gap: 13px; }
-                .rav-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
-                @media (max-width: 560px) {
-                    .rav-grid-2 { grid-template-columns: 1fr; }
-                    .rav-card { padding: 18px 16px; }
-                    .rav-header-body h1 { font-size: 19.5px; }
-                }
-                .rav-field label {
-                    display: block;
-                    font-size: 13px;
-                    font-weight: 600;
-                    margin-bottom: 6px;
-                    color: #1e293b;
-                }
-                .rav-req { color: #b91c1c; }
-                .rav-field input,
-                .rav-field select,
-                .rav-field textarea {
-                    width: 100%;
-                    box-sizing: border-box;
-                    min-height: 44px;
-                    padding: 10px 12px;
-                    border: 1px solid #cbd5e1;
-                    border-radius: 10px;
-                    font-size: 14px;
-                    font-family: inherit;
-                    color: #0f172a;
-                    background: #ffffff;
-                    transition: border-color 0.15s, box-shadow 0.15s;
-                }
-                .rav-field textarea {
-                    min-height: 76px;
-                    resize: vertical;
-                }
-                @media (max-width: 560px) {
-                    .rav-field input,
-                    .rav-field select,
-                    .rav-field textarea {
-                        font-size: 16px;
-                    }
-                }
-                .rav-field input:focus,
-                .rav-field select:focus,
-                .rav-field textarea:focus {
-                    outline: none;
-                    border-color: #b8860b;
-                    box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2);
-                }
-                .rav-upload-box {
-                    border: 1.5px dashed #cbd5e1;
-                    border-radius: 12px;
-                    padding: 13px 14px;
-                    background: #f8fafc;
-                    transition: border-color 0.15s, background 0.15s;
-                }
-                .rav-upload-box.has-file {
-                    border-style: solid;
-                    border-color: #b8860b;
-                    background: #fffdf5;
-                }
-                .rav-upload-head {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 8px;
-                    margin-bottom: 8px;
-                }
-                .rav-upload-label {
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: #0b1630;
-                }
-                .rav-link-btn {
-                    background: none;
-                    border: none;
-                    padding: 2px 6px;
-                    color: #b91c1c;
-                    font-size: 12.5px;
-                    font-weight: 600;
-                    cursor: pointer;
-                }
-                .rav-file-input {
-                    width: 100%;
-                    font-size: 13.5px;
-                    color: #334155;
-                }
-                .rav-file-status {
-                    margin-top: 7px;
-                    font-size: 12.5px;
-                    font-weight: 600;
-                }
-                .rav-file-status.ok { color: #166534; }
-                .rav-file-status.busy { color: #92400e; }
-                .rav-preview {
-                    margin-top: 10px;
-                    max-height: 170px;
-                    max-width: 100%;
-                    border-radius: 9px;
-                    border: 1px solid #e2e8f0;
-                    display: block;
-                    object-fit: contain;
-                    background: #ffffff;
-                }
-                .rav-hint {
-                    font-size: 12px;
-                    color: #64748b;
-                    margin-top: 5px;
-                    line-height: 1.45;
-                }
-                .rav-alert-err {
-                    background: #fef2f2;
-                    border: 1px solid #fecaca;
-                    border-left: 4px solid #dc2626;
-                    color: #991b1b;
-                    padding: 12px 14px;
-                    border-radius: 10px;
-                    margin-bottom: 14px;
-                    font-size: 13.5px;
-                    line-height: 1.45;
-                }
-                .rav-consent {
-                    display: flex;
-                    gap: 11px;
-                    align-items: flex-start;
-                    font-size: 13.2px;
-                    line-height: 1.55;
-                    color: #334155;
-                    cursor: pointer;
-                }
-                .rav-consent input {
-                    margin-top: 3px;
-                    width: 18px;
-                    height: 18px;
-                    flex-shrink: 0;
-                    accent-color: #0b1630;
-                }
-                .rav-btn {
-                    width: 100%;
-                    min-height: 50px;
-                    padding: 13px 20px;
-                    border: none;
-                    border-bottom: 3px solid #d4af37;
-                    border-radius: 12px;
-                    background: linear-gradient(135deg, #0b1630 0%, #162b56 100%);
-                    color: #ffffff;
-                    font-size: 15px;
-                    font-weight: 700;
-                    letter-spacing: 0.01em;
-                    cursor: pointer;
-                    box-shadow: 0 6px 16px rgba(11, 22, 48, 0.18);
-                    transition: transform 0.12s, opacity 0.15s;
-                }
-                .rav-btn:hover:not(:disabled) {
-                    opacity: 0.96;
-                    transform: translateY(-1px);
-                }
-                .rav-btn:disabled {
-                    opacity: 0.6;
-                    cursor: not-allowed;
-                    transform: none;
-                }
-                .rav-btn-secondary {
-                    margin-top: 16px;
-                    padding: 11px 20px;
-                    border: 1.5px solid #0b1630;
-                    border-radius: 10px;
-                    background: #ffffff;
-                    color: #0b1630;
-                    font-size: 14px;
-                    font-weight: 600;
-                    cursor: pointer;
-                }
-                .rav-success-card {
-                    text-align: center;
-                    padding: 36px 24px;
-                }
-                .rav-success-icon {
-                    width: 58px;
-                    height: 58px;
-                    margin: 0 auto 14px;
-                    border-radius: 50%;
-                    background: #f0fdf4;
-                    border: 2px solid #86efac;
-                    color: #16a34a;
-                    font-size: 28px;
-                    font-weight: 700;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                }
-                .rav-success-card h2 {
-                    margin: 0 0 8px;
-                    font-size: 20px;
-                    color: #0b1630;
-                }
-                .rav-success-card p {
-                    margin: 0 auto;
-                    max-width: 440px;
-                    font-size: 14px;
-                    line-height: 1.6;
-                    color: #475569;
-                }
-                .rav-footer {
-                    text-align: center;
-                    margin-top: 22px;
-                    font-size: 12px;
-                    color: #64748b;
-                    line-height: 1.6;
-                }
-                .rav-footer strong {
-                    color: #0b1630;
-                }
-            `}</style>
-
-            <div className="rav-wrap">
-                <header className="rav-header">
-                    <div className="rav-logo-band">
-                        <div className="rav-logo-crop">
-                            <img src={ravLogo} alt="RAV — PT. Raya Asta Vahana" className="rav-logo-img" />
+        <div className="min-h-screen bg-canvas px-4 pt-5 pb-14 text-ink sm:px-6 sm:py-10">
+            <div className="mx-auto max-w-[680px]">
+                {/* Editorial Header Card */}
+                <header className="mb-4 overflow-hidden rounded-2xl border border-stone-border bg-surface shadow-[0_1px_2px_rgba(24,24,20,0.04)] sm:mb-5">
+                    <div className="flex items-center justify-between gap-3 border-b border-stone-border/80 px-5 py-4 sm:px-7">
+                        <div className="w-[144px] overflow-hidden sm:w-[168px]">
+                            <img
+                                src={ravLogo}
+                                alt="RAV — PT. Raya Asta Vahana"
+                                className="-my-[13%] block h-auto w-full mix-blend-multiply"
+                            />
                         </div>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sage px-3 py-1 text-xs font-medium text-sage-ink">
+                            <span className="h-1.5 w-1.5 rounded-full bg-forest" />
+                            Portal Resmi
+                        </span>
                     </div>
-                    <div className="rav-gold-rule" />
-                    <div className="rav-header-body">
-                        <span className="rav-badge">Portal Resmi</span>
-                        <h1>Verifikasi Identitas Penyewa</h1>
-                        <p>
-                            Lengkapi data identitas, rencana sewa, dan dokumen berikut untuk proses validasi sebelum
-                            konfirmasi booking unit.
+                    <div className="px-5 py-5 sm:px-7 sm:py-6">
+                        <div className="mb-1.5 text-xs font-medium text-ink-muted">
+                            RAV Car Rental <span className="mx-1 text-stone-400">›</span> Pra-Booking
+                        </div>
+                        <h1 className="font-serif text-[27px] font-medium leading-tight tracking-[-0.015em] text-ink sm:text-[32px]">
+                            Verifikasi Identitas Penyewa
+                        </h1>
+                        <p className="mt-2 max-w-[540px] text-sm leading-relaxed text-ink-secondary">
+                            Lengkapi data identitas, rencana sewa, dan unggah dokumen langsung dari HP Anda untuk proses
+                            validasi sebelum konfirmasi unit.
                         </p>
+                        {!submittedSuccess && (
+                            <div className="mt-4 flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center rounded-full bg-sand px-3 py-1 text-xs font-medium tabular-nums text-ink-secondary">
+                                    6 Bagian
+                                </span>
+                                <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium tabular-nums transition ${
+                                        uploadedCount === 3 ? 'bg-sage text-sage-ink' : 'bg-amber-50 text-amber-800'
+                                    }`}
+                                >
+                                    Dokumen {uploadedCount}/3
+                                </span>
+                            </div>
+                        )}
                     </div>
                 </header>
 
                 {submittedSuccess ? (
-                    <div className="rav-card rav-success-card">
-                        <div className="rav-success-icon">✓</div>
-                        <h2>Pengajuan Verifikasi Terkirim</h2>
-                        <p>
+                    <section className={`${CARD_CLASS} py-10 text-center sm:py-12`}>
+                        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-sage text-sage-ink">
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth={2}
+                                className="h-7 w-7"
+                                aria-hidden="true"
+                            >
+                                <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                        </div>
+                        <h2 className="font-serif text-[26px] font-medium leading-tight text-ink sm:text-[28px]">
+                            Pengajuan Verifikasi Terkirim
+                        </h2>
+                        <p className="mx-auto mt-2.5 max-w-[460px] text-sm leading-relaxed text-ink-secondary">
                             {statusMsg ||
                                 'Data verifikasi berhasil dikirim! Tim RAV Car Rental akan segera memprosesnya.'}
                         </p>
-                        <button type="button" className="rav-btn-secondary" onClick={resetForm}>
+
+                        {lastSummary && (
+                            <div className="mx-auto mt-6 max-w-[420px] rounded-xl border border-stone-border bg-canvas-subtle p-4 text-left">
+                                <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                                    Ringkasan Pengajuan
+                                </div>
+                                <dl className="space-y-2 text-[13px]">
+                                    <div className="flex items-start justify-between gap-4">
+                                        <dt className="text-ink-muted">Nama Penyewa</dt>
+                                        <dd className="text-right font-medium text-ink">{lastSummary.name}</dd>
+                                    </div>
+                                    <div className="flex items-start justify-between gap-4">
+                                        <dt className="text-ink-muted">Rencana Unit</dt>
+                                        <dd className="text-right font-medium text-ink">{lastSummary.planned_unit}</dd>
+                                    </div>
+                                    <div className="flex items-start justify-between gap-4">
+                                        <dt className="text-ink-muted">Tanggal Sewa</dt>
+                                        <dd className="text-right font-medium tabular-nums text-ink">
+                                            {formatDateId(lastSummary.planned_start_date)} –{' '}
+                                            {formatDateId(lastSummary.planned_end_date)}
+                                        </dd>
+                                    </div>
+                                </dl>
+                            </div>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={resetForm}
+                            className="mt-7 inline-flex min-h-[46px] items-center justify-center rounded-full border border-stone-border bg-surface px-6 text-sm font-semibold text-ink transition hover:bg-sand/60"
+                        >
                             Kirim Data Penyewa Lain
                         </button>
-                    </div>
+                    </section>
                 ) : (
-                    <form onSubmit={handleSubmit}>
+                    <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
                         {/* 1. Data Identitas */}
-                        <section className="rav-card">
-                            <div className="rav-section-title">
-                                <span className="rav-step-num">1</span>
-                                <h2>Data Identitas Penyewa</h2>
-                            </div>
-                            <div className="rav-grid">
-                                <div className="rav-field">
-                                    <label>
-                                        Nama Lengkap (sesuai KTP) <span className="rav-req">*</span>
+                        <section className={CARD_CLASS}>
+                            <SectionHeading
+                                step={1}
+                                title="Data Identitas Penyewa"
+                                subtitle="Pastikan nama dan alamat sesuai dengan KTP yang masih berlaku."
+                            />
+                            <div className="space-y-4">
+                                <div>
+                                    <label htmlFor="field-name" className={LABEL_CLASS}>
+                                        Nama Lengkap (sesuai KTP)
+                                        <RequiredMark />
                                     </label>
-                                    <input name="name" value={form.name} onChange={handleChange} required />
+                                    <input
+                                        id="field-name"
+                                        name="name"
+                                        autoComplete="name"
+                                        placeholder="Masukkan nama lengkap sesuai KTP"
+                                        value={form.name}
+                                        onChange={handleChange}
+                                        required
+                                        className={INPUT_CLASS}
+                                    />
                                 </div>
-                                <div className="rav-grid-2">
-                                    <div className="rav-field">
-                                        <label>
-                                            No. HP / WhatsApp <span className="rav-req">*</span>
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="field-phone" className={LABEL_CLASS}>
+                                            No. HP / WhatsApp
+                                            <RequiredMark />
                                         </label>
                                         <input
+                                            id="field-phone"
                                             name="phone"
                                             type="tel"
+                                            inputMode="tel"
+                                            autoComplete="tel"
                                             placeholder="08xxxxxxxxxx"
                                             value={form.phone}
                                             onChange={handleChange}
                                             required
+                                            className={`${INPUT_CLASS} tabular-nums`}
                                         />
                                     </div>
-                                    <div className="rav-field">
-                                        <label>
-                                            Email Aktif <span className="rav-req">*</span>
+                                    <div>
+                                        <label htmlFor="field-email" className={LABEL_CLASS}>
+                                            Email Aktif
+                                            <RequiredMark />
                                         </label>
                                         <input
+                                            id="field-email"
                                             name="email"
                                             type="email"
+                                            inputMode="email"
+                                            autoComplete="email"
                                             placeholder="nama@email.com"
                                             value={form.email}
                                             onChange={handleChange}
                                             required
+                                            className={INPUT_CLASS}
                                         />
                                     </div>
                                 </div>
-                                <div className="rav-field">
-                                    <label>
-                                        Alamat Asal (sesuai KTP) <span className="rav-req">*</span>
+
+                                <div>
+                                    <label htmlFor="field-origin-address" className={LABEL_CLASS}>
+                                        Alamat Asal (sesuai KTP)
+                                        <RequiredMark />
                                     </label>
                                     <textarea
+                                        id="field-origin-address"
                                         name="origin_address"
                                         rows={2}
+                                        placeholder="Jalan, RT/RW, Kelurahan, Kecamatan, Kota"
                                         value={form.origin_address}
                                         onChange={handleChange}
                                         required
+                                        className={TEXTAREA_CLASS}
                                     />
                                 </div>
-                                <div className="rav-field">
-                                    <label>
-                                        Alamat Sekarang (Domisili) <span className="rav-req">*</span>
-                                    </label>
+
+                                <div>
+                                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                        <label
+                                            htmlFor="field-current-address"
+                                            className="text-[13px] font-medium text-ink"
+                                        >
+                                            Alamat Sekarang (Domisili)
+                                            <RequiredMark />
+                                        </label>
+                                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-sand/70 px-3 py-1 text-xs font-medium text-ink-secondary transition hover:bg-sand">
+                                            <input
+                                                type="checkbox"
+                                                checked={sameAsOrigin}
+                                                onChange={handleToggleSameAddress}
+                                                className="h-3.5 w-3.5 rounded accent-forest"
+                                            />
+                                            Sama dengan Alamat Asal
+                                        </label>
+                                    </div>
                                     <textarea
+                                        id="field-current-address"
                                         name="current_address"
                                         rows={2}
+                                        placeholder="Alamat tempat tinggal saat ini"
                                         value={form.current_address}
                                         onChange={handleChange}
                                         required
+                                        className={TEXTAREA_CLASS}
                                     />
                                 </div>
-                                <div className="rav-grid-2">
-                                    <div className="rav-field">
-                                        <label>
-                                            Status Tempat Tinggal <span className="rav-req">*</span>
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="field-residence-status" className={LABEL_CLASS}>
+                                            Status Tempat Tinggal
+                                            <RequiredMark />
                                         </label>
                                         <select
+                                            id="field-residence-status"
                                             name="residence_status"
                                             value={form.residence_status}
                                             onChange={handleChange}
+                                            className={INPUT_CLASS}
                                         >
                                             <option value="Milik Sendiri">Milik Sendiri</option>
                                             <option value="Kontrak">Kontrak</option>
@@ -790,159 +807,235 @@ export default function Verifikasi() {
                                             <option value="Ikut Orang Tua/Keluarga">Ikut Orang Tua / Keluarga</option>
                                         </select>
                                     </div>
-                                    <div className="rav-field">
-                                        <label>
-                                            Lama Menempati <span className="rav-req">*</span>
+                                    <div>
+                                        <label htmlFor="field-residence-duration" className={LABEL_CLASS}>
+                                            Lama Menempati
+                                            <RequiredMark />
                                         </label>
                                         <input
+                                            id="field-residence-duration"
                                             name="residence_duration"
-                                            placeholder="Contoh: 2 tahun"
+                                            placeholder="Contoh: 2 tahun 6 bulan"
                                             value={form.residence_duration}
                                             onChange={handleChange}
                                             required
+                                            className={INPUT_CLASS}
                                         />
                                     </div>
                                 </div>
-                                <div className="rav-grid-2">
-                                    <div className="rav-field">
-                                        <label>
-                                            Status Pekerjaan <span className="rav-req">*</span>
-                                        </label>
-                                        <select
-                                            name="occupation_type"
-                                            value={form.occupation_type}
-                                            onChange={handleChange}
-                                        >
-                                            <option value="worker">Pekerja</option>
-                                            <option value="student">Mahasiswa</option>
-                                        </select>
-                                    </div>
-                                    <div className="rav-field">
-                                        <label>
-                                            {form.occupation_type === 'student'
-                                                ? 'Nama Perguruan Tinggi'
-                                                : 'Nama Perusahaan'}{' '}
-                                            <span className="rav-req">*</span>
-                                        </label>
-                                        <input
-                                            name="organization_name"
-                                            value={form.organization_name}
-                                            onChange={handleChange}
-                                            required
-                                        />
+
+                                <div>
+                                    <span className={LABEL_CLASS}>
+                                        Status Pekerjaan
+                                        <RequiredMark />
+                                    </span>
+                                    <div
+                                        role="radiogroup"
+                                        aria-label="Status Pekerjaan"
+                                        className="grid grid-cols-2 gap-1 rounded-full border border-stone-border bg-sand/70 p-1"
+                                    >
+                                        {(
+                                            [
+                                                { value: 'worker', label: 'Pekerja' },
+                                                { value: 'student', label: 'Mahasiswa' },
+                                            ] as const
+                                        ).map((option) => {
+                                            const active = form.occupation_type === option.value;
+                                            return (
+                                                <button
+                                                    key={option.value}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={active}
+                                                    onClick={() =>
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            occupation_type: option.value,
+                                                        }))
+                                                    }
+                                                    className={`min-h-[40px] rounded-full px-4 text-[13.5px] font-medium transition ${
+                                                        active
+                                                            ? 'bg-surface text-sage-ink shadow-[0_1px_2px_rgba(24,24,20,0.06)] ring-1 ring-forest/20'
+                                                            : 'text-ink-secondary hover:text-ink'
+                                                    }`}
+                                                >
+                                                    {option.label}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                 </div>
-                                <div className="rav-field">
-                                    <label>
+
+                                <div>
+                                    <label htmlFor="field-org-name" className={LABEL_CLASS}>
+                                        {form.occupation_type === 'student'
+                                            ? 'Nama Perguruan Tinggi'
+                                            : 'Nama Perusahaan'}
+                                        <RequiredMark />
+                                    </label>
+                                    <input
+                                        id="field-org-name"
+                                        name="organization_name"
+                                        placeholder={
+                                            form.occupation_type === 'student'
+                                                ? 'Contoh: Universitas Indonesia'
+                                                : 'Contoh: PT. Maju Bersama'
+                                        }
+                                        value={form.organization_name}
+                                        onChange={handleChange}
+                                        required
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+
+                                <div>
+                                    <label htmlFor="field-org-address" className={LABEL_CLASS}>
                                         {form.occupation_type === 'student'
                                             ? 'Alamat Perguruan Tinggi'
-                                            : 'Alamat Perusahaan'}{' '}
-                                        <span className="rav-req">*</span>
+                                            : 'Alamat Perusahaan'}
+                                        <RequiredMark />
                                     </label>
                                     <textarea
+                                        id="field-org-address"
                                         name="organization_address"
                                         rows={2}
+                                        placeholder="Alamat lengkap kantor / kampus"
                                         value={form.organization_address}
                                         onChange={handleChange}
                                         required
+                                        className={TEXTAREA_CLASS}
                                     />
                                 </div>
                             </div>
                         </section>
 
                         {/* 2. Kontak Darurat */}
-                        <section className="rav-card">
-                            <div className="rav-section-title">
-                                <span className="rav-step-num">2</span>
-                                <h2>Kontak Darurat</h2>
-                            </div>
-                            <div className="rav-grid">
-                                <div className="rav-grid-2">
-                                    <div className="rav-field">
-                                        <label>
-                                            Nama Kontak Darurat <span className="rav-req">*</span>
+                        <section className={CARD_CLASS}>
+                            <SectionHeading
+                                step={2}
+                                title="Kontak Darurat"
+                                subtitle="Kerabat terdekat yang dapat dihubungi dalam keadaan darurat."
+                            />
+                            <div className="space-y-4">
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="field-ec-name" className={LABEL_CLASS}>
+                                            Nama Kontak Darurat
+                                            <RequiredMark />
                                         </label>
                                         <input
+                                            id="field-ec-name"
                                             name="emergency_contact_name"
+                                            placeholder="Nama lengkap kerabat"
                                             value={form.emergency_contact_name}
                                             onChange={handleChange}
                                             required
+                                            className={INPUT_CLASS}
                                         />
                                     </div>
-                                    <div className="rav-field">
-                                        <label>
-                                            Hubungan <span className="rav-req">*</span>
+                                    <div>
+                                        <label htmlFor="field-ec-relation" className={LABEL_CLASS}>
+                                            Hubungan
+                                            <RequiredMark />
                                         </label>
                                         <input
+                                            id="field-ec-relation"
                                             name="emergency_contact_relation"
                                             placeholder="Contoh: Orang Tua / Kakak / Pasangan"
                                             value={form.emergency_contact_relation}
                                             onChange={handleChange}
                                             required
+                                            className={INPUT_CLASS}
                                         />
                                     </div>
                                 </div>
-                                <div className="rav-field">
-                                    <label>
-                                        No. HP Kontak Darurat <span className="rav-req">*</span>
+                                <div>
+                                    <label htmlFor="field-ec-phone" className={LABEL_CLASS}>
+                                        No. HP Kontak Darurat
+                                        <RequiredMark />
                                     </label>
                                     <input
+                                        id="field-ec-phone"
                                         name="emergency_contact_phone"
                                         type="tel"
+                                        inputMode="tel"
                                         placeholder="08xxxxxxxxxx"
                                         value={form.emergency_contact_phone}
                                         onChange={handleChange}
                                         required
+                                        className={`${INPUT_CLASS} tabular-nums`}
                                     />
                                 </div>
-                                <div className="rav-field">
-                                    <label>
-                                        Alamat Kontak Darurat <span className="rav-req">*</span>
+                                <div>
+                                    <label htmlFor="field-ec-address" className={LABEL_CLASS}>
+                                        Alamat Kontak Darurat
+                                        <RequiredMark />
                                     </label>
                                     <textarea
+                                        id="field-ec-address"
                                         name="emergency_contact_address"
                                         rows={2}
+                                        placeholder="Alamat lengkap kontak darurat"
                                         value={form.emergency_contact_address}
                                         onChange={handleChange}
                                         required
+                                        className={TEXTAREA_CLASS}
                                     />
                                 </div>
                             </div>
                         </section>
 
                         {/* 3. Media Sosial & Sumber Info */}
-                        <section className="rav-card">
-                            <div className="rav-section-title">
-                                <span className="rav-step-num">3</span>
-                                <h2>Media Sosial & Sumber Informasi</h2>
-                            </div>
-                            <div className="rav-grid">
-                                <div className="rav-grid-2">
-                                    <div className="rav-field">
-                                        <label>Username Instagram</label>
+                        <section className={CARD_CLASS}>
+                            <SectionHeading
+                                step={3}
+                                title="Media Sosial & Sumber Informasi"
+                                subtitle="Isi minimal salah satu akun media sosial aktif Anda."
+                            />
+                            <div className="space-y-4">
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="field-ig" className={LABEL_CLASS}>
+                                            Username Instagram
+                                        </label>
                                         <input
+                                            id="field-ig"
                                             name="instagram_handle"
                                             placeholder="@username"
                                             value={form.instagram_handle}
                                             onChange={handleChange}
+                                            className={INPUT_CLASS}
                                         />
                                     </div>
-                                    <div className="rav-field">
-                                        <label>Profil LinkedIn</label>
+                                    <div>
+                                        <label htmlFor="field-linkedin" className={LABEL_CLASS}>
+                                            Profil LinkedIn
+                                        </label>
                                         <input
+                                            id="field-linkedin"
                                             name="linkedin_url"
                                             placeholder="https://linkedin.com/in/..."
                                             value={form.linkedin_url}
                                             onChange={handleChange}
+                                            className={INPUT_CLASS}
                                         />
                                     </div>
                                 </div>
-                                <div className="rav-hint">* Minimal isi salah satu antara Instagram atau LinkedIn.</div>
-                                <div className="rav-field">
-                                    <label>
-                                        Mengetahui RAV Car Rental dari <span className="rav-req">*</span>
+                                <p className="-mt-1.5 text-xs text-ink-muted">
+                                    * Minimal isi salah satu antara Instagram atau LinkedIn.
+                                </p>
+                                <div>
+                                    <label htmlFor="field-referral" className={LABEL_CLASS}>
+                                        Mengetahui RAV Car Rental dari
+                                        <RequiredMark />
                                     </label>
-                                    <select name="referral_source" value={form.referral_source} onChange={handleChange}>
+                                    <select
+                                        id="field-referral"
+                                        name="referral_source"
+                                        value={form.referral_source}
+                                        onChange={handleChange}
+                                        className={INPUT_CLASS}
+                                    >
                                         <option value="Instagram">Instagram</option>
                                         <option value="Google Maps / Search">Google Maps / Search</option>
                                         <option value="TikTok">TikTok</option>
@@ -956,120 +1049,191 @@ export default function Verifikasi() {
                         </section>
 
                         {/* 4. Rencana Sewa */}
-                        <section className="rav-card">
-                            <div className="rav-section-title">
-                                <span className="rav-step-num">4</span>
-                                <h2>Rencana Sewa</h2>
-                            </div>
-                            <div className="rav-grid">
-                                <div className="rav-field">
-                                    <label>
-                                        Unit yang Direncanakan <span className="rav-req">*</span>
+                        <section className={CARD_CLASS}>
+                            <SectionHeading
+                                step={4}
+                                title="Rencana Sewa"
+                                subtitle="Sebagai referensi awal tim kami (belum mengunci jadwal unit)."
+                            />
+                            <div className="space-y-4">
+                                <div>
+                                    <label htmlFor="field-unit" className={LABEL_CLASS}>
+                                        Unit yang Direncanakan
+                                        <RequiredMark />
                                     </label>
                                     <input
+                                        id="field-unit"
                                         name="planned_unit"
                                         placeholder="Contoh: Innova Zenix / Brio / Avanza"
                                         value={form.planned_unit}
                                         onChange={handleChange}
                                         required
+                                        className={INPUT_CLASS}
                                     />
                                 </div>
-                                <div className="rav-grid-2">
-                                    <div className="rav-field">
-                                        <label>
-                                            Tanggal Mulai Sewa <span className="rav-req">*</span>
-                                        </label>
-                                        <input
-                                            name="planned_start_date"
-                                            type="date"
-                                            value={form.planned_start_date}
-                                            onChange={handleChange}
-                                            required
-                                        />
+                                <div>
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label htmlFor="field-start-date" className={LABEL_CLASS}>
+                                                Tanggal Mulai Sewa
+                                                <RequiredMark />
+                                            </label>
+                                            <input
+                                                id="field-start-date"
+                                                name="planned_start_date"
+                                                type="date"
+                                                value={form.planned_start_date}
+                                                onChange={handleChange}
+                                                required
+                                                className={`${INPUT_CLASS} tabular-nums`}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label htmlFor="field-end-date" className={LABEL_CLASS}>
+                                                Tanggal Selesai Sewa
+                                                <RequiredMark />
+                                            </label>
+                                            <input
+                                                id="field-end-date"
+                                                name="planned_end_date"
+                                                type="date"
+                                                min={form.planned_start_date || undefined}
+                                                value={form.planned_end_date}
+                                                onChange={handleChange}
+                                                required
+                                                className={`${INPUT_CLASS} tabular-nums`}
+                                            />
+                                        </div>
                                     </div>
-                                    <div className="rav-field">
-                                        <label>
-                                            Tanggal Selesai Sewa <span className="rav-req">*</span>
-                                        </label>
-                                        <input
-                                            name="planned_end_date"
-                                            type="date"
-                                            min={form.planned_start_date || undefined}
-                                            value={form.planned_end_date}
-                                            onChange={handleChange}
-                                            required
-                                        />
-                                    </div>
+                                    {estimatedDays !== null && (
+                                        <div className="mt-2.5">
+                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-sage px-3 py-1 text-xs font-medium tabular-nums text-sage-ink">
+                                                Estimasi {estimatedDays} hari
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
-                                <div className="rav-field">
-                                    <label>
-                                        Area Pemakaian <span className="rav-req">*</span>
+                                <div>
+                                    <label htmlFor="field-area" className={LABEL_CLASS}>
+                                        Area Pemakaian
+                                        <RequiredMark />
                                     </label>
                                     <input
+                                        id="field-area"
                                         name="planned_usage_area"
                                         placeholder="Contoh: Jabodetabek / Bandung"
                                         value={form.planned_usage_area}
                                         onChange={handleChange}
                                         required
+                                        className={INPUT_CLASS}
                                     />
+                                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                        {AREA_QUICK_CHIPS.map((area) => {
+                                            const selected = form.planned_usage_area === area;
+                                            return (
+                                                <button
+                                                    key={area}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            planned_usage_area: area,
+                                                        }))
+                                                    }
+                                                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                                                        selected
+                                                            ? 'bg-sage text-sage-ink ring-1 ring-forest/25'
+                                                            : 'bg-sand text-ink-secondary hover:bg-stone-border/70 hover:text-ink'
+                                                    }`}
+                                                >
+                                                    {area}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             </div>
                         </section>
 
                         {/* 5. Unggah Dokumen */}
-                        <section className="rav-card">
-                            <div className="rav-section-title">
-                                <span className="rav-step-num">5</span>
-                                <h2>Unggah Dokumen Identitas (Maks. 3 MB)</h2>
-                            </div>
-                            <div className="rav-grid">
+                        <section className={CARD_CLASS}>
+                            <SectionHeading
+                                step={5}
+                                title="Unggah Dokumen Identitas"
+                                subtitle="Foto otomatis dikompres agar ringan & aman di bawah batas 3 MB."
+                            />
+                            <div className="space-y-3.5">
                                 {renderUploadField(
                                     'ktp',
-                                    'Foto KTP *',
-                                    'Pastikan seluruh bagian KTP terlihat jelas dan tidak silau.',
+                                    'Foto KTP',
+                                    'Pastikan seluruh bagian KTP terlihat jelas, tidak terpotong, dan tidak silau.',
                                 )}
-                                {renderUploadField('sim_a', 'Foto SIM A *', 'Gunakan foto SIM A yang masih berlaku.')}
+                                {renderUploadField(
+                                    'sim_a',
+                                    'Foto SIM A',
+                                    'Gunakan foto SIM A yang masih berlaku dan terbaca jelas.',
+                                )}
                                 {renderUploadField(
                                     'work_id',
                                     form.occupation_type === 'student'
-                                        ? 'Foto Kartu Mahasiswa (KTM) *'
-                                        : 'Foto ID Card / Identitas Kerja *',
+                                        ? 'Foto Kartu Mahasiswa (KTM)'
+                                        : 'Foto ID Card / Identitas Kerja',
                                     form.occupation_type === 'student'
                                         ? 'Pastikan nama dan perguruan tinggi terbaca jelas.'
                                         : 'Pastikan nama dan perusahaan terbaca jelas.',
                                 )}
-                                <div className="rav-hint">
-                                    Foto otomatis dikompres di browser sebelum dikirim agar ringan dan aman di bawah
-                                    batas 3 MB.
-                                </div>
                             </div>
                         </section>
 
                         {/* 6. Persetujuan */}
-                        <section className="rav-card">
-                            <label className="rav-consent">
+                        <section className={CARD_CLASS}>
+                            <label className="flex cursor-pointer items-start gap-3.5">
                                 <input
                                     type="checkbox"
                                     name="consent_agreed"
                                     checked={form.consent_agreed}
                                     onChange={handleChange}
                                     required
+                                    className="mt-0.5 h-5 w-5 shrink-0 rounded accent-forest"
                                 />
-                                <span>
+                                <span className="text-[13.5px] leading-relaxed text-ink-secondary">
                                     Saya menyatakan seluruh data dan dokumen yang saya kirimkan adalah benar, dan saya
-                                    menyetujui <strong>RAV Car Rental (PT. Raya Asta Vahana)</strong> menyimpan serta
-                                    menggunakan data tersebut khusus untuk keperluan verifikasi identitas penyewa.
+                                    menyetujui{' '}
+                                    <strong className="font-semibold text-ink">
+                                        RAV Car Rental (PT. Raya Asta Vahana)
+                                    </strong>{' '}
+                                    menyimpan serta menggunakan data tersebut khusus untuk keperluan verifikasi
+                                    identitas penyewa.
                                 </span>
                             </label>
                         </section>
 
                         {errorMsg && (
-                            <div ref={errorRef} className="rav-alert-err" role="alert">
-                                {errorMsg}
+                            <div
+                                ref={errorRef}
+                                role="alert"
+                                className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm leading-relaxed text-rose-800"
+                            >
+                                <svg
+                                    viewBox="0 0 20 20"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth={1.75}
+                                    className="mt-0.5 h-4 w-4 shrink-0"
+                                    aria-hidden="true"
+                                >
+                                    <circle cx="10" cy="10" r="7.5" />
+                                    <path d="M10 6.5v4M10 13.5h.01" strokeLinecap="round" />
+                                </svg>
+                                <span>{errorMsg}</span>
                             </div>
                         )}
 
-                        <button type="submit" className="rav-btn" disabled={submitting || isProcessingAny}>
+                        <button
+                            type="submit"
+                            disabled={submitting || isProcessingAny}
+                            className="flex min-h-[52px] w-full items-center justify-center rounded-full bg-forest px-6 text-[15px] font-semibold text-white shadow-[0_1px_2px_rgba(24,24,20,0.08)] transition hover:bg-forest-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55"
+                        >
                             {submitting
                                 ? 'Mengirim Data...'
                                 : isProcessingAny
@@ -1079,11 +1243,14 @@ export default function Verifikasi() {
                     </form>
                 )}
 
-                <footer className="rav-footer">
+                <footer className="mt-8 text-center text-xs leading-relaxed text-ink-muted">
                     <div>
-                        &copy; 2026 <strong>PT. Raya Asta Vahana</strong> — RAV Car Rental
+                        &copy; 2026 <strong className="font-semibold text-ink-secondary">PT. Raya Asta Vahana</strong> —
+                        RAV Car Rental
                     </div>
-                    <div>Seluruh dokumen disimpan secara privat khusus untuk keperluan verifikasi penyewa.</div>
+                    <div className="mt-0.5">
+                        Seluruh dokumen disimpan secara privat khusus untuk keperluan verifikasi penyewa.
+                    </div>
                 </footer>
             </div>
         </div>
