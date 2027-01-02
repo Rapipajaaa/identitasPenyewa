@@ -33,6 +33,7 @@
 - `resources/js/app.tsx` — Mengubah warna Inertia progress bar ke forest green (`#2F5E48`).
 - `resources/js/pages/Verifikasi.tsx` — Redesign penuh UI sesuai design system RAV Car Rental & optimasi mobile-first + kamera/galeri. Seluruh nama field, nilai `<option>`, kompresi gambar, validasi, `FormData`, token XSRF, dan endpoint `POST /verifikasi` dipertahankan utuh.
 - `resources/js/pages/Error.tsx` — Redesign halaman error mengikuti tema warm alabaster dengan tautan Inertia kembali ke `/`.
+- `vite.config.ts` — Menambahkan `'docs/**'` ke `lint.ignorePatterns` dan `fmt.ignorePatterns` agar folder referensi `docs/` tidak memicu kegagalan `npm run check` di GitHub CI.
 
 **Ditambahkan:**
 - `tests/verifikasi.rs` — Feature test untuk memastikan `GET /` merender halaman verifikasi dan `GET /verifikasi` redirect ke `/`.
@@ -54,4 +55,5 @@
 - `cargo clippy --all-targets` — Lulus (`exit 0`, tanpa error/warning).
 - `npm run types:check` — Lulus (`exit 0`).
 - `npx vp check resources/` — Lulus (`exit 0`, 4 file terformat rapi, 0 lint/type warning/error).
+- `npm run check` — Lulus (`exit 0`, `vp check` penuh di root repo sesuai GitHub CI).
 - `npm run build` — Lulus (`exit 0`, bundle produksi bersih tanpa `Welcome.tsx`).
